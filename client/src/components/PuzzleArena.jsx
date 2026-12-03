@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Heart, ShieldAlert, Sparkles, Timer, Zap } from 'lucide-react';
+import { ArrowLeft, Heart, Lightbulb, ShieldAlert, Sparkles, Timer, Zap } from 'lucide-react';
 import {
   ARCADE_MODES,
   EDA_EVENTS,
@@ -19,6 +19,7 @@ export function PuzzleArena({ mode, user, onExit, onRequireAuth }) {
   const [showIntro, setShowIntro] = useState(true);
   const [puzzle, setPuzzle] = useState(null);
   const [loadingPuzzle, setLoadingPuzzle] = useState(false);
+  const [puzzleError, setPuzzleError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [forceOfflineSvg, setForceOfflineSvg] = useState(false);
 
@@ -32,6 +33,9 @@ export function PuzzleArena({ mode, user, onExit, onRequireAuth }) {
   const [mood, setMood] = useState('calm');
   const [popups, setPopups] = useState([]);
   const [summary, setSummary] = useState(null);
+  const [hintsLeft, setHintsLeft] = useState(mode === 'practice' ? Infinity : 3);
+  const [activeHint, setActiveHint] = useState(null);
+  const [loadingHint, setLoadingHint] = useState(false);
 
   const puzzleShownAtRef = useRef(performance.now());
   const responseTimesRef = useRef([]);
@@ -62,6 +66,8 @@ export function PuzzleArena({ mode, user, onExit, onRequireAuth }) {
 
   const loadNextPuzzle = useCallback(async () => {
     setLoadingPuzzle(true);
+    setPuzzleError('');
+    setActiveHint(null);
     try {
       const next = await api.getNextPuzzle(mode, forceOfflineSvg);
       setPuzzle(next);
@@ -71,10 +77,16 @@ export function PuzzleArena({ mode, user, onExit, onRequireAuth }) {
         source: next.source,
         mode
       });
+    } catch (err) {
+      setPuzzleError(err.message || 'Could not reach the 4D Pocket puzzle server.');
     } finally {
       setLoadingPuzzle(false);
     }
   }, [forceOfflineSvg, mode]);
+
+  const handleIntroComplete = useCallback(() => {
+    setShowIntro(false);
+  }, []);
 
   const startFreshRun = useCallback(() => {
     endedRef.current = false;
@@ -88,8 +100,10 @@ export function PuzzleArena({ mode, user, onExit, onRequireAuth }) {
     setTimeLeft(modeConfig.durationSec);
     setMood('calm');
     setSummary(null);
+    setActiveHint(null);
+    setHintsLeft(mode === 'practice' ? Infinity : 3);
     setShowIntro(true);
-  }, [modeConfig.durationSec, modeConfig.lives]);
+  }, [mode, modeConfig.durationSec, modeConfig.lives]);
 
   useEffect(() => {
     if (showIntro || summary) return;
@@ -234,10 +248,42 @@ export function PuzzleArena({ mode, user, onExit, onRequireAuth }) {
     ]
   );
 
+  const handleUseHint = useCallback(async () => {
+    if (!puzzle || activeHint || loadingHint || loadingPuzzle || summary) return;
+    if (hintsLeft <= 0) return;
+    setLoadingHint(true);
+    try {
+      const hint = await api.getHint(puzzle.token);
+      setActiveHint(hint);
+      if (Number.isFinite(hintsLeft)) {
+        setHintsLeft((h) => Math.max(0, h - 1));
+      }
+      eventBus.emit(EDA_EVENTS.AUDIO_PLAY, { sound: 'sparkle' });
+      eventBus.emit('hint:used', { puzzleId: puzzle.puzzleId, candidates: hint.candidates });
+    } catch (err) {
+      pushPopup(err.message || 'Hint unavailable', false);
+    } finally {
+      setLoadingHint(false);
+    }
+  }, [puzzle, activeHint, loadingHint, loadingPuzzle, summary, hintsLeft]);
+
+  useEffect(() => {
+    function onKeyHint(e) {
+      if (showIntro || summary) return;
+      if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+      if ((e.key === 'h' || e.key === 'H') && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        handleUseHint();
+      }
+    }
+    window.addEventListener('keydown', onKeyHint);
+    return () => window.removeEventListener('keydown', onKeyHint);
+  }, [handleUseHint, showIntro, summary]);
+
   return (
     <div>
       {showIntro && (
-        <MatchIntro modeName={modeConfig.gadgetName} onComplete={() => setShowIntro(false)} />
+        <MatchIntro modeName={modeConfig.gadgetName} onComplete={handleIntroComplete} />
       )}
 
       {summary && (
@@ -271,6 +317,17 @@ export function PuzzleArena({ mode, user, onExit, onRequireAuth }) {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="dora-btn dora-btn-bell"
+            disabled={!puzzle || Boolean(activeHint) || loadingHint || hintsLeft <= 0}
+            onClick={handleUseHint}
+            title="Use Doraemon's Computer Pencil Hint (Key: H)"
+          >
+            <Lightbulb size={15} />
+            Hint ({Number.isFinite(hintsLeft) ? hintsLeft : '∞'})
+          </button>
+
           <button
             type="button"
             className={`dora-btn ${forceOfflineSvg ? 'dora-btn-bell' : ''}`}
@@ -342,17 +399,63 @@ export function PuzzleArena({ mode, user, onExit, onRequireAuth }) {
 
           <div className="dora-puzzle-frame">
             <FloatingPoints popups={popups} />
-            {loadingPuzzle && !puzzle ? (
+            {puzzleError ? (
+              <div style={{ textAlign: 'center', padding: 16 }}>
+                <p style={{ color: '#fecaca', marginBottom: 12 }}>{puzzleError}</p>
+                <button type="button" className="dora-btn dora-btn-primary" onClick={loadNextPuzzle}>
+                  Retry 4D Pocket Connection
+                </button>
+              </div>
+            ) : loadingPuzzle && !puzzle ? (
               <div style={{ color: 'var(--text-muted)' }}>Syncing Anywhere Door…</div>
             ) : (
               puzzle && <img src={puzzle.questionImageUrl} alt="Banana Math Puzzle" />
             )}
           </div>
+
+          {activeHint ? (
+            <div
+              style={{
+                marginTop: 12,
+                padding: '12px 16px',
+                borderRadius: 14,
+                background: 'rgba(255, 212, 59, 0.14)',
+                border: '1px solid rgba(255, 212, 59, 0.55)',
+                color: '#fde68a',
+                fontWeight: 600,
+                fontSize: '0.92rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10
+              }}
+            >
+              <Lightbulb size={18} color="#ffd43b" style={{ flexShrink: 0 }} />
+              <span>{activeHint.hintText}</span>
+            </div>
+          ) : (
+            <div style={{ marginTop: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                Stuck? Press <kbd className="dora-mono">H</kbd> or use Computer Pencil Hint.
+              </span>
+              <button
+                type="button"
+                className="dora-btn dora-btn-bell"
+                disabled={!puzzle || loadingHint || hintsLeft <= 0}
+                onClick={handleUseHint}
+              >
+                <Lightbulb size={14} /> Use Hint ({Number.isFinite(hintsLeft) ? hintsLeft : '∞'})
+              </button>
+            </div>
+          )}
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <DoraemonReactionAvatar mood={mood} streak={streak} />
-          <Numpad onSelect={handleAnswer} disabled={submitting || loadingPuzzle || Boolean(summary)} />
+          <Numpad
+            onSelect={handleAnswer}
+            disabled={submitting || loadingPuzzle || Boolean(summary)}
+            candidateDigits={activeHint?.candidates || null}
+          />
         </div>
       </div>
     </div>

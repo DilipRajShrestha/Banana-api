@@ -28,6 +28,8 @@ export const api = {
 
   getNextPuzzle: (mode, fallback = false) =>
     request(`/api/puzzles/next?mode=${encodeURIComponent(mode)}&fallback=${fallback}`),
+  getHint: (token) =>
+    request('/api/puzzles/hint', { method: 'POST', body: JSON.stringify({ token }) }),
   verifyPuzzle: (payload) => request('/api/puzzles/verify', { method: 'POST', body: JSON.stringify(payload) }),
 
   getLeaderboard: (mode = 'all') => request(`/api/leaderboard?mode=${encodeURIComponent(mode)}`),

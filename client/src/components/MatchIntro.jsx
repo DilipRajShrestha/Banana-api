@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { EDA_EVENTS } from '@doraemon-banana/shared';
 import { eventBus } from '../eda/CustomEventBus.js';
@@ -7,6 +7,8 @@ const STEPS = ['3', '2', '1', 'SOLVE!'];
 
 export function MatchIntro({ modeName, onComplete }) {
   const [stepIndex, setStepIndex] = useState(0);
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
 
   useEffect(() => {
     const label = STEPS[stepIndex];
@@ -15,25 +17,25 @@ export function MatchIntro({ modeName, onComplete }) {
     const delay = label === 'SOLVE!' ? 520 : 620;
     const timer = setTimeout(() => {
       if (stepIndex + 1 >= STEPS.length) {
-        onComplete();
+        onCompleteRef.current();
       } else {
         setStepIndex((i) => i + 1);
       }
     }, delay);
 
     return () => clearTimeout(timer);
-  }, [stepIndex, onComplete]);
+  }, [stepIndex]);
 
   useEffect(() => {
     function onKey(e) {
       if (e.code === 'Space') {
         e.preventDefault();
-        onComplete();
+        onCompleteRef.current();
       }
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onComplete]);
+  }, []);
 
   const currentLabel = STEPS[stepIndex];
 
