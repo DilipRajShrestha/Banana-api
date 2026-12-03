@@ -19,6 +19,7 @@ export function PuzzleArena({ mode, user, onExit, onRequireAuth }) {
   const [showIntro, setShowIntro] = useState(true);
   const [puzzle, setPuzzle] = useState(null);
   const [loadingPuzzle, setLoadingPuzzle] = useState(false);
+  const [puzzleError, setPuzzleError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [forceOfflineSvg, setForceOfflineSvg] = useState(false);
 
@@ -65,6 +66,7 @@ export function PuzzleArena({ mode, user, onExit, onRequireAuth }) {
 
   const loadNextPuzzle = useCallback(async () => {
     setLoadingPuzzle(true);
+    setPuzzleError('');
     setActiveHint(null);
     try {
       const next = await api.getNextPuzzle(mode, forceOfflineSvg);
@@ -75,10 +77,16 @@ export function PuzzleArena({ mode, user, onExit, onRequireAuth }) {
         source: next.source,
         mode
       });
+    } catch (err) {
+      setPuzzleError(err.message || 'Could not reach the 4D Pocket puzzle server.');
     } finally {
       setLoadingPuzzle(false);
     }
   }, [forceOfflineSvg, mode]);
+
+  const handleIntroComplete = useCallback(() => {
+    setShowIntro(false);
+  }, []);
 
   const startFreshRun = useCallback(() => {
     endedRef.current = false;
@@ -114,39 +122,7 @@ export function PuzzleArena({ mode, user, onExit, onRequireAuth }) {
         return prev - 1;
       });
     }, 1000);
-    const handleUseHint = useCallback(async () => {
-    if (!puzzle || activeHint || loadingHint || loadingPuzzle || summary) return;
-    if (hintsLeft <= 0) return;
-    setLoadingHint(true);
-    try {
-      const hint = await api.getHint(puzzle.token);
-      setActiveHint(hint);
-      if (Number.isFinite(hintsLeft)) {
-        setHintsLeft((h) => Math.max(0, h - 1));
-      }
-      eventBus.emit(EDA_EVENTS.AUDIO_PLAY, { sound: 'sparkle' });
-      eventBus.emit('hint:used', { puzzleId: puzzle.puzzleId, candidates: hint.candidates });
-    } catch (err) {
-      pushPopup(err.message || 'Hint unavailable', false);
-    } finally {
-      setLoadingHint(false);
-    }
-  }, [puzzle, activeHint, loadingHint, loadingPuzzle, summary, hintsLeft]);
-
-  useEffect(() => {
-    function onKeyHint(e) {
-      if (showIntro || summary) return;
-      if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
-      if ((e.key === 'h' || e.key === 'H') && !e.ctrlKey && !e.metaKey) {
-        e.preventDefault();
-        handleUseHint();
-      }
-    }
-    window.addEventListener('keydown', onKeyHint);
-    return () => window.removeEventListener('keydown', onKeyHint);
-  }, [handleUseHint, showIntro, summary]);
-
-  return () => clearInterval(id);
+    return () => clearInterval(id);
   }, [showIntro, summary, modeConfig.durationSec]);
 
   useEffect(() => {
@@ -307,7 +283,7 @@ export function PuzzleArena({ mode, user, onExit, onRequireAuth }) {
   return (
     <div>
       {showIntro && (
-        <MatchIntro modeName={modeConfig.gadgetName} onComplete={() => setShowIntro(false)} />
+        <MatchIntro modeName={modeConfig.gadgetName} onComplete={handleIntroComplete} />
       )}
 
       {summary && (
@@ -423,7 +399,14 @@ export function PuzzleArena({ mode, user, onExit, onRequireAuth }) {
 
           <div className="dora-puzzle-frame">
             <FloatingPoints popups={popups} />
-            {loadingPuzzle && !puzzle ? (
+            {puzzleError ? (
+              <div style={{ textAlign: 'center', padding: 16 }}>
+                <p style={{ color: '#fecaca', marginBottom: 12 }}>{puzzleError}</p>
+                <button type="button" className="dora-btn dora-btn-primary" onClick={loadNextPuzzle}>
+                  Retry 4D Pocket Connection
+                </button>
+              </div>
+            ) : loadingPuzzle && !puzzle ? (
               <div style={{ color: 'var(--text-muted)' }}>Syncing Anywhere Door…</div>
             ) : (
               puzzle && <img src={puzzle.questionImageUrl} alt="Banana Math Puzzle" />
