@@ -35,6 +35,32 @@ export function createPuzzlesRouter({ hmacService, db }) {
     }
   });
 
+  router.post('/hint', (req, res) => {
+    const token = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+    const verification = hmacService.verifyPuzzleToken(token, { consume: false });
+    if (!verification.valid) {
+      return res.status(400).json({ error: verification.error });
+    }
+
+    const sol = verification.payload.solution;
+    const isEven = sol % 2 === 0;
+    const isLow = sol <= 4;
+    const parityLabel = isEven ? 'EVEN' : 'ODD';
+    const rangeLabel = isLow ? '0–4' : '5–9';
+
+    // Narrow to digits matching both parity and half-range (2 to 3 candidates)
+    const candidates = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter(
+      (d) => (d % 2 === 0) === isEven && (d <= 4) === isLow
+    );
+
+    return res.json({
+      parity: parityLabel,
+      rangeLabel,
+      candidates,
+      hintText: `✏️ Computer Pencil: Digit is ${parityLabel} in ${rangeLabel} → Try ${candidates.join(', ')}`
+    });
+  });
+
   router.post('/verify', async (req, res, next) => {
     try {
       const check = validateAnswerSubmission(req.body);

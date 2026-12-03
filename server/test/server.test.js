@@ -65,9 +65,20 @@ test('HMAC puzzle sealing prevents tampering & replay attacks', async () => {
     });
     assert.equal(badRes.status, 400);
 
-    // Valid token verifies once
+    // Valid token hint returns narrowed candidates containing the solution without consuming token
     const decoded = ctx.hmacService.verifyPuzzleToken(data.token, { consume: false });
     assert.equal(decoded.valid, true);
+    const hintRes = await fetch(`${ctx.baseUrl}/api/puzzles/hint`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: data.token })
+    });
+    assert.equal(hintRes.status, 200);
+    const hintData = await hintRes.json();
+    assert.ok(Array.isArray(hintData.candidates));
+    assert.ok(hintData.candidates.includes(decoded.payload.solution));
+
+    // Valid token verifies once
     const okRes = await fetch(`${ctx.baseUrl}/api/puzzles/verify`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
